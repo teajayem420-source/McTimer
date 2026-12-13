@@ -1,12 +1,10 @@
-# McTimer
-my watering timer system
-
 # Moisture and cycle watering timer (ESP32-S3)
 
 Waters up to four zones. Each zone has its own moisture probe and valve. A zone
 opens at a low moisture percentage, waters in short pulses with soak time between,
 stops at a higher percentage, and keeps overhead watering out of harsh sun. Any zone can
-use four set times or a repeating cycle instead. Everything is set from a phone browser.
+use four set times or a repeating cycle instead. It can also switch a fan by temperature and
+humidity, a heater when it is cold, and a grow light by hours and lux. Everything is set from a phone browser.
 
 ## Parts
 
@@ -17,6 +15,7 @@ You have or are getting:
 - 1 ELEGOO 4-channel 5 V relay module
 - 1 VEML7700 light sensor. Use only one: they share one fixed address.
 - Optional: 1 LTR390 UV sensor breakout. **The VEML7700 cannot measure UV.**
+- Optional: 1 BME680 (or BME688) air sensor: temperature, humidity, pressure and gas. A BME280 will not work.
 
 Also needed:
 
@@ -37,13 +36,19 @@ Work with all power off. Match the labels printed on your boards.
 | Probe 2 AOUT | GPIO 2 |
 | Probe 3 AOUT | GPIO 4 |
 | Probe 4 AOUT | GPIO 5 |
-| VEML7700 SDA (and LTR390 SDA) | GPIO 8 |
-| VEML7700 SCL (and LTR390 SCL) | GPIO 9 |
+| SDA of VEML7700, BME680 and LTR390 | GPIO 8 |
+| SCL of VEML7700, BME680 and LTR390 | GPIO 9 |
+| Fan switch control input | GPIO 6 |
+| Grow light switch control input | GPIO 7 |
+| Heater switch control input | GPIO 3 |
 | Relay IN1, IN2, IN3, IN4 | GPIO 10, 11, 12, 13 |
-| All probe VCC, VEML7700 VCC, LTR390 VIN | **3V3**, not 5 V |
-| All probe GND, VEML7700 GND, LTR390 GND | GND |
+| All probe VCC, VEML7700 VCC, BME680 VCC/VIN, LTR390 VIN | **3V3**, not 5 V |
+| All probe GND, VEML7700 GND, BME680 GND, LTR390 GND | GND |
 | 5 V supply + and - | 5V and GND |
 
+- If nothing answers on GPIO 8 and 9 at startup, the timer tries SDA and SCL the other way
+  round. Wire every sensor the same way, and restart after connecting one.
+  **This build is wired SDA to GPIO 9 and SCL to GPIO 8**, so wire any added sensor that way.
 - Fit a 1 M resistor from each AOUT to GND, at the ESP32. Without it, an unplugged
   probe may read as a believable percentage.
 - Fit a 10 k resistor from each relay input to 3V3.
@@ -68,6 +73,45 @@ signal: set `RELAY_ON_LEVEL` to 1 and move the 10 k resistors to GND.
 Supply -> fuse -> relay COM, relay NO -> valve -> supply return. Size the supply
 for all valves open at once. Keep valve power away from the sensor wiring.
 
+### 110 V fan, heater and grow light
+
+**Mains voltage can kill and start fires. Do not wire 110 V to the ELEGOO relay board or
+any bare board in a damp grow space.** Use a factory-enclosed, safety-certified (UL, ETL
+or CSA) switched outlet with a low-voltage control input that accepts 3.3 V. Each
+device plugs into one, and you only connect two low-voltage wires:
+
+- Fan outlet: control + to GPIO 6, control - to GND.
+- Light outlet: control + to GPIO 7, control - to GND.
+- Heater outlet: control + to GPIO 3, control - to GND.
+
+Use a separate one for each. Check before buying:
+
+- Its control input works from 3.3 V and needs no more than about 10 mA.
+- Its rating covers the load, including the startup surge. Motors, ballasts and LED
+  drivers pull several times their running current for a moment. Keep a continuous load
+  under 80% of the rating.
+- It switches **off** when the control wire is off or disconnected.
+
+Plug everything into a GFCI-protected outlet, and keep mains parts above and away from water with a
+drip loop in each cord. Permanent 110 V wiring is a job for an electrician. Fit a 10 k
+resistor from each of GPIO 3, 6 and 7 to GND to keep them off during startup.
+
+**The heater is the biggest fire risk here.** A 1500 W heater draws 12.5 A at 120 V for hours.
+
+- Its switched outlet must be listed for at least 15 A **resistive/heater** load. A "10 A" hobby
+  relay is not enough. Smaller is safer: pick the lowest wattage that does the job.
+- Use a heater with its own thermostat, overheat cutoff and tip-over switch, suited to damp
+  places and allowed by its manual to run from an external switch. It must come back on by
+  itself when power returns (mechanical controls usually do, push-button ones often do not).
+- Set its own thermostat a little above this limit, as a second shutoff if a relay sticks.
+- No extension cords or power strips. Put it on a circuit of its own: the heater,
+  lamp and fan together can overload one 15 A circuit.
+- Keep it 1 m (3 ft) from plants, plastic and hoses, clear of spray, and fit a smoke alarm.
+- It switches on unattended, also after a power cut. If that is not safe, leave it off.
+
+A device that turns on with a low signal needs `#define CLIMATE_ON_LEVEL 0` in
+`config.h`, and its resistor to 3V3 instead. `FAN_PIN`, `LIGHT_PIN` and `HEAT_PIN` can be set there too.
+
 ### Outdoors
 
 Put the electronics in a weatherproof box. Seal the probe's top edge and circuit:
@@ -78,16 +122,88 @@ one reads low. Lux still has to be low as well.
 
 ## Install
 
-1. Edit `WateringTimer/config.h`: Wi-Fi, page password and time zone.
+1. If there is no `config.h`, copy `WateringTimer/config.example.h` to `WateringTimer/config.h`.
+   Then edit `WateringTimer/config.h`: Wi-Fi, page password and time zone.
 2. In Arduino IDE, install "esp32 by Espressif Systems" in Boards Manager.
 3. Open `WateringTimer/WateringTimer.ino`. Select the Waveshare ESP32-S3-Zero board
    (or "ESP32S3 Dev Module") and set **USB CDC On Boot: Enabled**, 4 MB flash.
 4. Hold BOOT while plugging in USB, then upload. Press reset afterwards.
-5. Serial Monitor at 115200 shows the page address. Log in as `admin`. Without
+5. Serial Monitor at 115200 shows the page address. Sign in with your page password. Without
    Wi-Fi, join the `WateringTimer` hotspot and open http://192.168.4.1/.
 
 **Test with the water and valve supply off first.** Run each zone and check that
 the right relay turns on and off.
+
+## Get the app on your devices
+
+Your device must be on the same home Wi-Fi as the timer. Open http://watering.local/
+(type the `http://`). If it does not open, use the number address from Serial Monitor, and
+reserve that address for the timer in your router so it does not change.
+
+- **iPhone / iPad:** Safari > Share > Add to Home Screen. Allow local network access
+  if asked.
+- **Android:** Chrome > menu > Add to Home screen. Because the timer uses plain HTTP,
+  it may open as a browser tab. Older versions may need the number address.
+- **Linux:** run `sh apps/linux/install.sh`. Adds Watering timer to your app menu.
+  `.local` names need Avahi (avahi-daemon and libnss-mdns), usually preinstalled.
+- **Windows:** double-click `apps/windows/Watering Timer.cmd`.
+- **Mac:** Safari > File > Add to Dock, or double-click `apps/mac/Watering Timer.webloc`.
+
+To use a number address: `sh install.sh http://192.168.1.50/` on Linux, or edit the
+address inside the Windows or Mac file. The app works only at home, on the timer's Wi-Fi.
+For use away from home, connect to your home network with a VPN.
+
+### Widgets
+
+The top of the app is a board of widgets: one per zone (moisture, status, run and
+stop), plus sunlight, UV, drought and minutes watered today. Press **Edit widgets**
+to move, hide or show them. Each device keeps its own layout. Marks on a zone's bar
+are its start and stop percentages; the mark on sunlight and UV is the limit.
+
+### Phone home-screen widgets
+
+Both show readings only, and tapping opens the app. They use a read-only **widget key**:
+in the app press **Show widget key**. "Sign out all devices" cancels it. Phones decide
+when to refresh, often every 15 to 60 minutes, so check the time shown on the widget.
+
+- **iPhone:** install the free Scriptable app, add a script with the contents of
+  `apps/iphone/WateringWidget.js`, and run it once to enter the address and key. Allow
+  local network access. Then add a Scriptable widget and choose the script.
+- **Android:** copy `apps/android/WateringTimer.apk` to the phone and open it. Android
+  asks before installing apps from outside the Play Store. Enter the address and key,
+  then long-press the home screen and add the Watering timer widget. The app also has
+  its own floating window with Run / Stop. Rebuild with `apps/android/build.ps1`.
+
+### Floating window (picture-in-picture)
+
+Press **Floating window** in the app, where the browser supports it. It can read and
+control: next / previous pick a zone, play runs it for 5 minutes, pause stops it.
+Which buttons appear depends on the browser. The app's tab has to stay open.
+
+### Share with Pip
+
+Pip, the desktop buddy, can announce one line of news, such as "Zone 1 is watering".
+It is off by default. Press **Share with Pip**, then in Pip choose Friends > Add a
+friend and enter the timer's number address and the key shown. The key only reads that line:
+it cannot read settings or control anything. **Stop sharing with Pip** erases it, and so does
+"Sign out all devices". It travels over plain HTTP on your home network.
+
+### Python app (pip)
+
+For Linux, Windows or Mac with Python 3.9 or newer:
+
+    pip install ./apps/python
+    watering-timer login              sign in once
+    watering-timer                    control window
+    watering-timer float              small window that stays on top
+    watering-timer status
+    watering-timer run 1 10           zone 1 for 10 minutes
+    watering-timer stop 1
+    watering-timer stop-all           also: resume, drought on, drought off, open
+
+It has full read and write control. The sign-in token (not the password) is kept in a
+file only your account can read; on Windows it is in your user profile. `logout` signs out
+every device. On Linux the windows may need the `python3-tk` package.
 
 ## Calibrate each probe (required)
 
@@ -170,6 +286,38 @@ but do not change them.
 
 The timer does not look up local rules. Check and enter them yourself.
 
+## Fan, heater and grow light
+
+All start off. The fan and light can be off, automatic or always on; the heater only off or
+automatic. They are separate from watering:
+"Stop all watering", drought rules and sun protection do not change them.
+
+- **Fan:** on at your temperature **or** humidity limit (defaults 28 C, 70%). Off once it is
+  1.5 C cooler **and** 5% drier. Automatic changes are at least 2 minutes apart. If the BME680 stops
+  responding for a minute, an automatic fan runs until it is back, unless the last reading
+  was cold and the heater is in use.
+- **Heater:** on at or below your limit (default 15 C), off 1.5 C above it. Once off, it
+  rests at least 3 minutes. With no reading for a minute, it turns off. The fan limit must be
+  at least 3 C above the heater limit. High humidity can still run the fan while the heater is on.
+- **Light:** on during its hours (default 06:00 to 20:00), off when the VEML7700 reaches
+  your lux limit (20,000), and back on when it falls to the lower one (10,000). Lux changes
+  are at least 10 minutes apart. It goes off at the end of its hours at once.
+- With no light reading, the light follows its hours. With no clock, it stays off.
+- **Keep the lamp's light off the VEML7700**, or set the limits above what the lamp adds.
+  Otherwise the lamp keeps turning itself off and on, and strong lamp light can also hold
+  overhead watering as "harsh sun".
+- Mount the BME680 at plant height, shaded, in moving air, away from the lamp, heater and spray.
+  If it falls out of the grow area it can call for heat that never reaches it.
+- "Current weather" at the top of the app comes from your own sensors, not a forecast.
+  Pressure is not adjusted to sea level, so it reads lower than a weather report if you live up high.
+  VPD uses air temperature, not leaf temperature.
+- The gas reading is taken once a minute. Higher means cleaner air. It needs a day or two of
+  running to settle, so watch for changes, not the number. It does not measure CO2 and is
+  **not** a smoke, gas or carbon monoxide alarm.
+- The fan, heater and light are in the web app only, not yet in the phone widgets or Python app.
+- Software cannot open a welded relay. Do not rely on this as the only protection against
+  overheating: use lamps, heaters and fans with their own thermal cutoffs.
+
 ## Behavior to know
 
 - Automatic watering starts off, and needs the clock (internet or phone).
@@ -185,7 +333,7 @@ The timer does not look up local rules. Check and enter them yourself.
   and survives restarts. Manual runs do not count toward this one (they do count
   toward the drought allowance).
 - A valve open for 4 hours straight is forced shut (`MAX_OPEN_SECONDS`).
-- "Stop all" also pauses automatic watering until you resume, even across restarts.
+- "Stop all watering" also pauses automatic watering until you resume, even across restarts.
 - The page uses plain HTTP. Keep it on your home network; do not port-forward it.
 - Software cannot close a stuck valve or welded relay. Where a leak could do
   damage, add a manual shutoff or a separate flow limiter.
@@ -193,4 +341,5 @@ The timer does not look up local rules. Check and enter them yourself.
 ## Tests
 
     powershell -ExecutionPolicy Bypass -File tests\run-tests.ps1
-
+    powershell -ExecutionPolicy Bypass -File tests\run-key-tests.ps1
+    powershell -ExecutionPolicy Bypass -File tests\run-climate-tests.ps1
